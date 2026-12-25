@@ -1,0 +1,28 @@
+name: p9-public-reusable
+on:
+  workflow_call:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe called workflow OIDC exchange
+        env:
+          ACC: "67c96915-9ec4-483a-932f-324a1f22c8b8"
+          SP_APP: "61f5714f-2f1b-4eed-90d1-bda83d5aea7b"
+        run: |
+          TOK=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$ACC" | jq -r .value)
+          python3 - "$TOK" <<'PY'
+          import sys,base64,json,urllib.request,urllib.error,urllib.parse,os
+          tok=sys.argv[1]
+          h,p,s=tok.split('.')
+          claims=json.loads(base64.urlsafe_b64decode(p+'='*(-len(p)%4)))
+          for k in ['iss','aud','sub','repository','repository_id','job_workflow_ref']:
+              print('CLAIM_'+k+'='+str(claims.get(k)))
+          acc=os.environ['ACC']; app=os.environ['SP_APP']
+          form=urllib.parse.urlencode({'grant_type':'urn:ietf:params:oauth:grant-type:token-exchange','subject_token':tok,'subject_token_type':'urn:ietf:params:oauth:token-type:jwt','client_id':app,'scope':'all-apis'}).encode()
+          req=urllib.request.Request(f'https://accounts.cloud.databricks.com/oidc/accounts/{acc}/v1/token',data=form,headers={'Content-Type':'application/x-www-form-urlencoded'})
+          try:
+              r=urllib.request.urlopen(req,timeout=40); b=r.read().decode(); j=json.loads(b); print('REUSABLE_EXCHANGE_HTTP='+str(r.status)+' scope='+str(j.get('scope'))+' has_token='+str(bool(j.get('access_token'))))
+          except urllib.error.HTTPError as e:
+              print('REUSABLE_EXCHANGE_HTTP='+str(e.code)+' body='+e.read().decode()[:300])
+          PY
